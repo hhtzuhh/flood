@@ -90,11 +90,26 @@ DUCKDB_PATH=./data/flood.duckdb # Database location
 - [x] Set up UV virtual environment
 - [x] Commit: `68f40e8`
 
-### Phase 1: Server Foundation (IN PROGRESS)
-- [ ] Create server directory structure
-- [ ] Set up FastAPI with health endpoint
-- [ ] Initialize DuckDB with spatial schema
-- [ ] Wrap flood detection as async service
+### Phase 1: Server Foundation (COMPLETED)
+- [x] Create server directory structure
+- [x] Set up FastAPI with health endpoint
+- [x] Initialize DuckDB with spatial schema (6 tables + 2 views)
+- [x] Wrap flood detection as async service
+- [x] Commit: `2f1d798`
+
+### Phase 2: WebSocket Real-Time (NEXT)
+- [ ] Implement connection manager
+- [ ] Add subscription/broadcast logic
+- [ ] Connect detection to WebSocket
+
+### Phase 3: Data Simulator (PLANNED)
+- [ ] Simulation scenarios
+- [ ] Delta GeoJSON generation
+- [ ] 10s tick broadcasts
+
+### Phase 4: Gemini Chat (PLANNED)
+- [ ] Simple chat endpoint
+- [ ] Flood context injection
 
 ### MVP (COMPLETED)
 - [x] Sentinel Hub imagery fetcher
@@ -139,9 +154,8 @@ uvicorn server.main:app --reload --port 8000
 ```
 
 ## Recent Commits
+- `2f1d798` feat: add FastAPI server foundation with DuckDB
 - `68f40e8` chore: migrate to UV package manager
 - `f62fab5` docs: update context with test results
 - `f85c472` fix: add SSL cert support for corporate networks
 - `f333c04` feat: complete NYC flood detection MVP pipeline
-- `a294341` feat: add Prithvi flood segmentation
-- `0eff94f` feat: add Sentinel Hub NYC imagery fetcher

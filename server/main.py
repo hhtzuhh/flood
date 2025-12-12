@@ -197,6 +197,10 @@ async def get_config() -> dict[str, Any]:
 from server.api import router as api_router
 app.include_router(api_router, prefix="/api")
 
+# === WEBSOCKET ===
+from server.websocket import ws_router
+app.include_router(ws_router, tags=["WebSocket"])
+
 
 def run():
     """Entry point for running the server via CLI."""
