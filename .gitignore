@@ -13,3 +13,8 @@ outputs/*.tif
 outputs/*.webp
 outputs/*.png
 !outputs/.gitkeep
+
+# Database files
+data/*.duckdb
+data/*.duckdb.wal
+!data/.gitkeep

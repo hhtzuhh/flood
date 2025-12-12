@@ -1,19 +1,52 @@
-# Flood Detection MVP - Project Context
+# Flood Detection System - Project Context
 
 ## Project Overview
-Real-time flood detection system using satellite imagery and AI segmentation.
+Real-time flood detection and response system using satellite imagery, AI segmentation, and evacuation planning.
 
-## Current Feature: NYC Flood Detection MVP
+## Current Feature: Real-Time Flood Response System
 **Branch**: `feature/nyc-flood-detection-mvp`
 
-**Goal**: Single Python script that:
-1. Fetches NYC Sentinel-2 imagery from Sentinel Hub
-2. Runs flood segmentation via Prithvi-EO-2.0 on HuggingFace
-3. Saves results to output folder
+**Goals**:
+1. MVP: Fetch Sentinel-2 imagery → Prithvi flood segmentation → outputs
+2. Server: FastAPI + WebSocket real-time updates
+3. Database: DuckDB spatial for flood/building data
+4. AI: Gemini agents for evacuation planning
+5. Frontend: Leaflet web dashboard
 
 ## Architecture
 ```
-Sentinel Hub API → run_flood_detection.py → Prithvi HuggingFace → outputs/
+┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
+│  Sentinel Hub   │───▶│   FastAPI Server │◀──▶│    DuckDB       │
+│  (Imagery)      │    │                  │    │  (Spatial DB)   │
+└─────────────────┘    │  ┌────────────┐  │    └─────────────────┘
+                       │  │ WebSocket  │  │
+┌─────────────────┐    │  │  Manager   │  │    ┌─────────────────┐
+│  Prithvi AI     │───▶│  └────────────┘  │◀──▶│   Gemini API    │
+│  (HuggingFace)  │    │                  │    │   (AI Agents)   │
+└─────────────────┘    │  ┌────────────┐  │    └─────────────────┘
+                       │  │ Simulator  │  │
+┌─────────────────┐    │  │ (10s delta)│  │    ┌─────────────────┐
+│  USA Structures │───▶│  └────────────┘  │───▶│  Web Frontend   │
+│  (FEMA API)     │    └──────────────────┘    │  (Leaflet)      │
+└─────────────────┘                            └─────────────────┘
+```
+
+## Project Structure
+```
+flood/
+├── run_flood_detection.py  # Original MVP script
+├── pyproject.toml          # UV package management
+├── server/                 # FastAPI server (in progress)
+│   ├── __init__.py
+│   ├── main.py            # Entry point
+│   ├── config.py          # Configuration
+│   ├── api/               # REST endpoints
+│   ├── websocket/         # Real-time handlers
+│   ├── services/          # Business logic
+│   └── database/          # DuckDB integration
+├── frontend/              # Web dashboard (planned)
+├── outputs/               # Detection results
+└── data/                  # DuckDB storage
 ```
 
 ## Key Components
@@ -38,9 +71,11 @@ Sentinel Hub API → run_flood_detection.py → Prithvi HuggingFace → outputs/
 - `.env` - Sentinel Hub credentials
 
 ## Environment Variables
-```
-SENTINEL_HUB_CLIENT_ID=xxx
-SENTINEL_HUB_CLIENT_SECRET=xxx
+```bash
+SENTINEL_HUB_CLIENT_ID=xxx      # Sentinel Hub OAuth
+SENTINEL_HUB_CLIENT_SECRET=xxx  # Sentinel Hub OAuth
+GEMINI_API_KEY=xxx              # Google AI Studio (for agents)
+DUCKDB_PATH=./data/flood.duckdb # Database location
 ```
 
 ## APIs Used
@@ -48,11 +83,23 @@ SENTINEL_HUB_CLIENT_SECRET=xxx
 - **HuggingFace Spaces**: Prithvi-EO-2.0-Sen1Floods11-demo
 
 ## Progress
-- [x] Feature branch created
-- [x] CLAUDE.md context file created
-- [x] Sentinel Hub imagery fetcher (run_flood_detection.py)
-- [x] Prithvi flood segmentation (run_prithvi())
-- [x] Main pipeline orchestration (main())
+
+### Phase 0: UV Setup (COMPLETED)
+- [x] Create pyproject.toml for UV package management
+- [x] Add all dependencies (FastAPI, DuckDB, Gemini, etc.)
+- [x] Set up UV virtual environment
+- [x] Commit: `68f40e8`
+
+### Phase 1: Server Foundation (IN PROGRESS)
+- [ ] Create server directory structure
+- [ ] Set up FastAPI with health endpoint
+- [ ] Initialize DuckDB with spatial schema
+- [ ] Wrap flood detection as async service
+
+### MVP (COMPLETED)
+- [x] Sentinel Hub imagery fetcher
+- [x] Prithvi flood segmentation
+- [x] Main pipeline orchestration
 - [x] End-to-end testing - SUCCESS!
 
 ## Test Results
@@ -62,20 +109,39 @@ SENTINEL_HUB_CLIENT_SECRET=xxx
 - `outputs/nyc_flood_mask.webp` - 23 KB
 - `outputs/nyc_overlay.webp` - 40 KB
 
-## Running the Script
+## Running
+
+### Setup (UV)
+```bash
+# Install UV (if not installed)
+curl -LsSf https://astral.sh/uv/install.sh | sh
+source $HOME/.local/bin/env
+
+# Install dependencies
+uv venv .venv
+source .venv/bin/activate
+uv pip install -e ".[dev]"
+```
+
+### Run MVP Script
 ```bash
 # For corporate networks with Zscaler:
 export SSL_CERT_FILE="$(pwd)/combined_certs.pem"
 export REQUESTS_CA_BUNDLE="$(pwd)/combined_certs.pem"
 
-# Run the script
-source .venv/bin/activate
+# Run flood detection
 python run_flood_detection.py
 ```
 
+### Run Server (coming soon)
+```bash
+uvicorn server.main:app --reload --port 8000
+```
+
 ## Recent Commits
-- `c4b68c4` feat: initialize feature branch and context
-- `0eff94f` feat: add Sentinel Hub NYC imagery fetcher
-- `a294341` feat: add Prithvi flood segmentation
-- `f333c04` feat: complete NYC flood detection MVP pipeline
+- `68f40e8` chore: migrate to UV package manager
+- `f62fab5` docs: update context with test results
 - `f85c472` fix: add SSL cert support for corporate networks
+- `f333c04` feat: complete NYC flood detection MVP pipeline
+- `a294341` feat: add Prithvi flood segmentation
+- `0eff94f` feat: add Sentinel Hub NYC imagery fetcher
