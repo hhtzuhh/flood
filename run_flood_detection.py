@@ -195,12 +195,19 @@ def main():
     # Step 2: Fetch NYC imagery
     imagery_path = fetch_nyc_imagery(token)
 
-    print("\n" + "=" * 60)
-    print("✅ Sentinel Hub imagery fetch complete!")
-    print(f"   Output: {imagery_path}")
-    print("=" * 60)
+    # Step 3: Run Prithvi flood segmentation
+    original_path, flood_mask_path, overlay_path = run_prithvi(imagery_path)
 
-    # TODO: Step 3 - Run Prithvi flood segmentation
+    # Summary
+    print("\n" + "=" * 60)
+    print("✅ NYC Flood Detection Complete!")
+    print("=" * 60)
+    print("\nOutputs:")
+    print(f"  📷 Sentinel-2 imagery: {imagery_path}")
+    print(f"  🖼️  Original view:      {original_path}")
+    print(f"  🌊 Flood mask:         {flood_mask_path}")
+    print(f"  🗺️  Overlay:            {overlay_path}")
+    print("=" * 60)
 
 
 if __name__ == "__main__":

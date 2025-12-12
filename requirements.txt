@@ -1,0 +1,8 @@
+# NYC Flood Detection MVP Dependencies
+
+# Core
+python-dotenv>=1.0.0
+requests>=2.31.0
+
+# HuggingFace Prithvi API
+gradio_client>=0.12.0
