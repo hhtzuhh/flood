@@ -4,7 +4,7 @@ Services Package
 Business logic layer containing:
 - FloodDetectionService: Wraps MVP flood detection pipeline
 - USAStructuresService: FEMA building footprint queries (planned)
-- GeminiService: AI agent chat integration (planned)
+- GeminiService: AI agent chat integration
 - DataFeedSimulator: Real-time data feed simulation
 """
 
@@ -17,6 +17,10 @@ from server.services.data_simulator import (
     SimulationScenario,
     get_simulator,
 )
+from server.services.gemini_service import (
+    GeminiService,
+    get_gemini_service,
+)
 
 __all__ = [
     "FloodDetectionService",
@@ -24,4 +28,6 @@ __all__ = [
     "DataFeedSimulator",
     "SimulationScenario",
     "get_simulator",
+    "GeminiService",
+    "get_gemini_service",
 ]

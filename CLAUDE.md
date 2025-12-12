@@ -103,14 +103,15 @@ DUCKDB_PATH=./data/flood.duckdb # Database location
 - [x] WebSocket endpoint at /ws
 - [x] Commit: `0c07869`
 
-### Phase 3: Data Simulator (PLANNED)
-- [ ] Simulation scenarios
-- [ ] Delta GeoJSON generation
-- [ ] 10s tick broadcasts
+### Phase 3: Data Simulator (COMPLETED)
+- [x] 4 scenarios: rising_water, flash_flood, receding, tidal
+- [x] Delta GeoJSON generation with coverage tracking
+- [x] WebSocket broadcast integration
+- [x] Commit: `1f59027`
 
-### Phase 4: Gemini Chat (PLANNED)
-- [ ] Simple chat endpoint
-- [ ] Flood context injection
+### Phase 4: Gemini Chat (NEXT)
+- [ ] Simple chat endpoint with flood context
+- [ ] Chat history persistence
 
 ### MVP (COMPLETED)
 - [x] Sentinel Hub imagery fetcher
@@ -155,8 +156,8 @@ uvicorn server.main:app --reload --port 8000
 ```
 
 ## Recent Commits
+- `1f59027` feat: add data feed simulator with 4 scenarios
 - `0c07869` feat: add WebSocket real-time updates
 - `2f1d798` feat: add FastAPI server foundation with DuckDB
 - `68f40e8` chore: migrate to UV package manager
 - `f62fab5` docs: update context with test results
-- `f85c472` fix: add SSL cert support for corporate networks
