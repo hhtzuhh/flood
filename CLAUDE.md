@@ -50,6 +50,32 @@ SENTINEL_HUB_CLIENT_SECRET=xxx
 ## Progress
 - [x] Feature branch created
 - [x] CLAUDE.md context file created
-- [ ] Sentinel Hub imagery fetcher
-- [ ] Prithvi flood segmentation
-- [ ] Main pipeline orchestration
+- [x] Sentinel Hub imagery fetcher (run_flood_detection.py)
+- [x] Prithvi flood segmentation (run_prithvi())
+- [x] Main pipeline orchestration (main())
+- [x] End-to-end testing - SUCCESS!
+
+## Test Results
+**Pipeline tested successfully!** Outputs:
+- `outputs/nyc_sentinel.tif` - 2.1 MB (Sentinel-2 6-band)
+- `outputs/nyc_original.webp` - 33 KB
+- `outputs/nyc_flood_mask.webp` - 23 KB
+- `outputs/nyc_overlay.webp` - 40 KB
+
+## Running the Script
+```bash
+# For corporate networks with Zscaler:
+export SSL_CERT_FILE="$(pwd)/combined_certs.pem"
+export REQUESTS_CA_BUNDLE="$(pwd)/combined_certs.pem"
+
+# Run the script
+source .venv/bin/activate
+python run_flood_detection.py
+```
+
+## Recent Commits
+- `c4b68c4` feat: initialize feature branch and context
+- `0eff94f` feat: add Sentinel Hub NYC imagery fetcher
+- `a294341` feat: add Prithvi flood segmentation
+- `f333c04` feat: complete NYC flood detection MVP pipeline
+- `f85c472` fix: add SSL cert support for corporate networks
