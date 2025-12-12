@@ -17,9 +17,36 @@ from pydantic import BaseModel, Field
 
 from server.config import get_settings
 from server.database import get_db
+from server.services import get_flood_detection_service
 
 logger = logging.getLogger("flood.api.flood")
 router = APIRouter()
+
+
+# =============================================================================
+# Background Task
+# =============================================================================
+
+async def run_detection_pipeline(detection_id: str, bbox: list[float], days_back: int) -> None:
+    """
+    Background task to run the full flood detection pipeline.
+
+    This runs asynchronously after the API returns, allowing the client
+    to poll for status updates.
+
+    Args:
+        detection_id: UUID of the detection record
+        bbox: Bounding box [min_lon, min_lat, max_lon, max_lat]
+        days_back: Days to search for imagery
+    """
+    logger.info(f"Background task started for detection {detection_id}")
+    try:
+        service = get_flood_detection_service()
+        await service.detect(detection_id, bbox, days_back)
+        logger.info(f"Background task completed for detection {detection_id}")
+    except Exception as e:
+        logger.error(f"Background task failed for detection {detection_id}: {e}")
+        # Status already updated to 'failed' by the service
 
 
 # =============================================================================
@@ -118,8 +145,8 @@ async def trigger_detection(
             [detection_id, bbox[0], bbox[1], bbox[2], bbox[3]],
         )
 
-    # Queue background detection (will be implemented in services)
-    # background_tasks.add_task(run_detection_pipeline, detection_id, bbox, request.days_back)
+    # Queue background detection - runs Sentinel Hub → Prithvi → DuckDB pipeline
+    background_tasks.add_task(run_detection_pipeline, detection_id, bbox, request.days_back)
 
     return FloodDetectionResponse(
         detection_id=detection_id,
