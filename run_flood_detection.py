@@ -72,6 +72,11 @@ def main():
         default=1,
         help="Time window hours between images (default: 1)",
     )
+    parser.add_argument(
+        "--sar",
+        action="store_true",
+        help="Use Sentinel-1 SAR (sees through clouds) instead of optical",
+    )
 
     args = parser.parse_args()
 
@@ -97,28 +102,61 @@ def main():
             print("Error: --start and --end required for time-series mode")
             sys.exit(1)
 
-        print(f"Mode: Time Series")
-        print(f"Date range: {args.start} to {args.end}")
-        print(f"Images: {args.num}")
-        print(f"Time window: {args.window}h")
-        print("=" * 60)
+        if args.sar:
+            # SAR mode (cloud-penetrating)
+            print(f"Mode: SAR Time Series (Cloud-Penetrating)")
+            print(f"Sensor: Sentinel-1 SAR")
+            print(f"Date range: {args.start} to {args.end}")
+            print(f"Images: {args.num}")
+            print("=" * 60)
 
-        result = service.fetch_time_series(
-            bbox=bbox,
-            start_date=args.start,
-            end_date=args.end,
-            num_images=args.num,
-            time_window_hours=args.window,
-        )
+            result = service.fetch_sar_time_series(
+                bbox=bbox,
+                start_date=args.start,
+                end_date=args.end,
+                num_images=args.num,
+                time_window_hours=args.window,
+            )
 
-        print("\n" + "=" * 60)
-        print(f"Time Series Complete!")
-        print(f"Run ID: {result['run_id']}")
-        print(f"Directory: {result['detection_dir']}")
-        print(f"Images: {len(result['images'])}")
-        print("=" * 60)
-        for r in result['images']:
-            print(f"  {r['label']}: {r['real_date']} -> {r['flood_mask_path']}")
+            print("\n" + "=" * 60)
+            print(f"SAR Time Series Complete!")
+            print(f"Run ID: {result['run_id']}")
+            print(f"Directory: {result['detection_dir']}")
+            print(f"Images: {len(result['images'])}")
+            print("=" * 60)
+            for r in result['images']:
+                print(f"  {r['label']}: {r['real_date']} -> {r['water_mask_path']}")
+
+            if result.get('change_detection'):
+                print("\nChange Detection:")
+                for cd in result['change_detection']:
+                    print(f"  {cd['before_date']} -> {cd['after_date']}: +{cd['new_flooding_pct']:.1f}% flood, -{cd['receded_water_pct']:.1f}% receded")
+
+        else:
+            # Optical mode (Sentinel-2 + Prithvi)
+            print(f"Mode: Optical Time Series")
+            print(f"Sensor: Sentinel-2 + Prithvi AI")
+            print(f"Date range: {args.start} to {args.end}")
+            print(f"Images: {args.num}")
+            print(f"Time window: {args.window}h")
+            print("=" * 60)
+
+            result = service.fetch_time_series(
+                bbox=bbox,
+                start_date=args.start,
+                end_date=args.end,
+                num_images=args.num,
+                time_window_hours=args.window,
+            )
+
+            print("\n" + "=" * 60)
+            print(f"Time Series Complete!")
+            print(f"Run ID: {result['run_id']}")
+            print(f"Directory: {result['detection_dir']}")
+            print(f"Images: {len(result['images'])}")
+            print("=" * 60)
+            for r in result['images']:
+                print(f"  {r['label']}: {r['real_date']} -> {r['flood_mask_path']}")
 
     else:
         # Single detection mode

@@ -65,6 +65,62 @@ function evaluatePixel(sample) {
 }
 """
 
+# Evalscript for Sentinel-1 SAR (VV + VH polarization)
+EVALSCRIPT_SAR = """
+//VERSION=3
+function setup() {
+  return {
+    input: [{
+      bands: ["VV", "VH"],
+      units: "LINEAR_POWER"
+    }],
+    output: {
+      bands: 2,
+      sampleType: "FLOAT32"
+    }
+  };
+}
+
+function evaluatePixel(sample) {
+  // Return VV and VH bands
+  // Water appears dark (low backscatter) in SAR
+  return [sample.VV, sample.VH];
+}
+"""
+
+# Evalscript for SAR water detection (simple threshold)
+EVALSCRIPT_SAR_WATER = """
+//VERSION=3
+function setup() {
+  return {
+    input: [{
+      bands: ["VV", "VH"],
+      units: "LINEAR_POWER"
+    }],
+    output: {
+      bands: 3,
+      sampleType: "AUTO"
+    }
+  };
+}
+
+function evaluatePixel(sample) {
+  // Convert to dB
+  let vv_db = 10 * Math.log10(sample.VV);
+  let vh_db = 10 * Math.log10(sample.VH);
+
+  // Water detection threshold (water is typically < -15 dB for VV)
+  let is_water = (vv_db < -15) ? 1 : 0;
+
+  // Return: VV (normalized), VH (normalized), water mask
+  let vv_norm = (vv_db + 25) / 25;  // Normalize -25 to 0 dB -> 0 to 1
+  let vh_norm = (vh_db + 30) / 25;  // Normalize -30 to -5 dB -> 0 to 1
+
+  return [vv_norm, vh_norm, is_water];
+}
+"""
+
+
 
 class FloodDetectionService:
     """
@@ -341,6 +397,467 @@ class FloodDetectionService:
         dates = sorted(dates)[:limit]
         logger.info(f"Found {len(dates)} available dates: {dates}")
         return dates
+
+    def search_sar_dates(
+        self,
+        bbox: list[float],
+        start_date: str,
+        end_date: str,
+        limit: int = 5,
+    ) -> list[str]:
+        """
+        Search Sentinel Hub Catalog for available Sentinel-1 SAR dates.
+
+        SAR can see through clouds, so no cloud filter needed.
+        """
+        token = self._ensure_token()
+
+        logger.info(f"Searching for SAR images: {start_date} to {end_date}")
+
+        payload = {
+            "bbox": bbox,
+            "datetime": f"{start_date}T00:00:00Z/{end_date}T23:59:59Z",
+            "collections": ["sentinel-1-grd"],
+            "limit": 100,
+        }
+
+        response = requests.post(
+            SENTINEL_CATALOG_URL,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=30,
+            verify=SSL_VERIFY,
+        )
+        response.raise_for_status()
+
+        features = response.json().get("features", [])
+
+        dates = []
+        seen_dates = set()
+        for feature in features:
+            date_str = feature["properties"]["datetime"][:10]
+            if date_str not in seen_dates:
+                seen_dates.add(date_str)
+                dates.append(date_str)
+
+        dates = sorted(dates)[:limit]
+        logger.info(f"Found {len(dates)} SAR dates: {dates}")
+        return dates
+
+    # =========================================================================
+    # Sentinel-1 SAR Imagery (Cloud-Penetrating)
+    # =========================================================================
+
+    def fetch_sar_imagery(
+        self,
+        bbox: list[float],
+        target_date: str,
+        output_dir: Path,
+        index: int = 0,
+    ) -> Path:
+        """
+        Fetch Sentinel-1 SAR imagery for a specific date.
+
+        SAR (Synthetic Aperture Radar) can see through clouds and
+        detects water by low radar backscatter.
+
+        Args:
+            bbox: Bounding box
+            target_date: Date string 'YYYY-MM-DD'
+            output_dir: Output directory
+            index: Time series index
+
+        Returns:
+            Path to downloaded GeoTIFF file
+        """
+        token = self._ensure_token()
+
+        time_from = f"{target_date}T00:00:00Z"
+        time_to = f"{target_date}T23:59:59Z"
+
+        logger.info(f"Fetching SAR imagery for {target_date}")
+
+        payload = {
+            "input": {
+                "bounds": {
+                    "bbox": bbox,
+                    "properties": {"crs": "http://www.opengis.net/def/crs/EPSG/0/4326"},
+                },
+                "data": [
+                    {
+                        "type": "sentinel-1-grd",
+                        "dataFilter": {
+                            "timeRange": {"from": time_from, "to": time_to},
+                            "acquisitionMode": "IW",
+                            "polarization": "DV",  # Dual VV+VH
+                        },
+                        "processing": {
+                            "orthorectify": True,
+                            "backCoeff": "SIGMA0_ELLIPSOID",
+                        },
+                    }
+                ],
+            },
+            "output": {
+                "width": 512,
+                "height": 512,
+                "responses": [{"identifier": "default", "format": {"type": "image/tiff"}}],
+            },
+            "evalscript": EVALSCRIPT_SAR_WATER,
+        }
+
+        response = requests.post(
+            SENTINEL_PROCESS_URL,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=60,
+            verify=SSL_VERIFY,
+        )
+        response.raise_for_status()
+
+        filename = f"{target_date}_t{index}_sar.tif"
+        output_path = output_dir / filename
+
+        with open(output_path, "wb") as f:
+            f.write(response.content)
+
+        logger.info(f"SAR downloaded: {output_path}")
+        return output_path
+
+    def create_sar_water_mask(
+        self,
+        sar_path: Path,
+        output_dir: Path,
+        real_date: str,
+        index: int,
+        threshold_db: float = -15.0,
+    ) -> Path:
+        """
+        Create water mask from SAR imagery using threshold.
+
+        Water appears dark (low backscatter) in SAR images.
+        Typical threshold: VV < -15 dB indicates water.
+
+        Args:
+            sar_path: Path to SAR GeoTIFF
+            output_dir: Output directory
+            real_date: Date for filename
+            index: Time series index
+            threshold_db: VV threshold in dB (default -15)
+
+        Returns:
+            Path to water mask PNG
+        """
+        from PIL import Image
+        import numpy as np
+
+        logger.info(f"Creating SAR water mask from {sar_path}")
+
+        # Read the SAR TIFF (3 bands: VV_norm, VH_norm, water_mask)
+        try:
+            import rasterio
+            with rasterio.open(sar_path) as src:
+                data = src.read()
+                # Band 3 is the water mask (0 or 1)
+                water_mask = data[2] if data.shape[0] >= 3 else (data[0] < 0.4)
+        except ImportError:
+            # Fallback without rasterio
+            img = Image.open(sar_path)
+            data = np.array(img)
+            if len(data.shape) == 3:
+                # Use first band with threshold
+                water_mask = data[:, :, 0] < 100  # Low values = water
+            else:
+                water_mask = data < 100
+
+        # Convert to image
+        mask_img = Image.fromarray((water_mask * 255).astype(np.uint8))
+
+        filename = f"{real_date}_t{index}_sar_water_mask.png"
+        output_path = output_dir / filename
+        mask_img.save(output_path)
+
+        logger.info(f"SAR water mask saved: {output_path}")
+        return output_path
+
+    # =========================================================================
+    # Change Detection (Before/After Comparison)
+    # =========================================================================
+
+    def compute_flood_change(
+        self,
+        before_mask_path: Path,
+        after_mask_path: Path,
+        output_dir: Path,
+        before_date: str,
+        after_date: str,
+    ) -> Path:
+        """
+        Compute flood change by comparing before/after water masks.
+
+        Creates a change map showing:
+        - New water (flooding): RED
+        - Receded water: BLUE
+        - Permanent water: WHITE
+        - Dry land: BLACK
+
+        Args:
+            before_mask_path: Path to before flood mask
+            after_mask_path: Path to after flood mask
+            output_dir: Output directory
+            before_date: Before date for filename
+            after_date: After date for filename
+
+        Returns:
+            Path to change detection image
+        """
+        from PIL import Image
+        import numpy as np
+
+        logger.info(f"Computing flood change: {before_date} → {after_date}")
+
+        # Load masks
+        before = np.array(Image.open(before_mask_path).convert('L')) > 128
+        after = np.array(Image.open(after_mask_path).convert('L')) > 128
+
+        # Resize if needed
+        if before.shape != after.shape:
+            after_img = Image.open(after_mask_path).convert('L').resize(
+                (before.shape[1], before.shape[0]), Image.NEAREST
+            )
+            after = np.array(after_img) > 128
+
+        # Compute changes
+        # permanent_water: before=1, after=1 -> WHITE
+        # new_water (flood): before=0, after=1 -> RED
+        # receded_water: before=1, after=0 -> BLUE
+        # dry_land: before=0, after=0 -> BLACK
+
+        change_img = np.zeros((*before.shape, 3), dtype=np.uint8)
+
+        # Permanent water = WHITE
+        permanent = before & after
+        change_img[permanent] = [255, 255, 255]
+
+        # New water (flooding) = RED
+        new_water = ~before & after
+        change_img[new_water] = [255, 0, 0]
+
+        # Receded water = BLUE
+        receded = before & ~after
+        change_img[receded] = [0, 0, 255]
+
+        # Dry land stays BLACK (already initialized to 0)
+
+        # Save
+        result = Image.fromarray(change_img)
+        filename = f"change_{before_date}_to_{after_date}.png"
+        output_path = output_dir / filename
+        result.save(output_path)
+
+        # Calculate statistics
+        total_pixels = before.size
+        new_flood_pct = (np.sum(new_water) / total_pixels) * 100
+        receded_pct = (np.sum(receded) / total_pixels) * 100
+
+        logger.info(f"Change detection saved: {output_path}")
+        logger.info(f"  New flooding: {new_flood_pct:.2f}%")
+        logger.info(f"  Receded water: {receded_pct:.2f}%")
+
+        return output_path, new_flood_pct, receded_pct
+
+    # =========================================================================
+    # Combined SAR + Change Detection Time Series
+    # =========================================================================
+
+    def fetch_sar_time_series(
+        self,
+        bbox: list[float],
+        start_date: str,
+        end_date: str,
+        num_images: int = 5,
+        time_window_hours: int = 1,
+    ) -> dict[str, Any]:
+        """
+        Fetch Sentinel-1 SAR time series with automatic water detection.
+
+        SAR advantages:
+        - Sees through clouds
+        - Works day/night
+        - Direct water detection via radar backscatter
+
+        Args:
+            bbox: Bounding box
+            start_date: Start date 'YYYY-MM-DD'
+            end_date: End date 'YYYY-MM-DD'
+            num_images: Number of images to fetch
+            time_window_hours: Simulated time window
+
+        Returns:
+            Dict with results and change detection
+        """
+        import uuid
+
+        logger.info(f"Fetching SAR time series: {start_date} to {end_date}")
+
+        run_id = uuid.uuid4().hex[:6]
+        detection_dir = OUTPUT_DIR / f"sar_{start_date}_to_{end_date}_{run_id}"
+        detection_dir.mkdir(parents=True, exist_ok=True)
+
+        # Find available SAR dates
+        dates = self.search_sar_dates(bbox, start_date, end_date, limit=num_images)
+
+        if len(dates) < 2:
+            logger.warning(f"Need at least 2 SAR images for change detection, found {len(dates)}")
+
+        results = []
+        base_time = datetime.strptime(start_date, "%Y-%m-%d")
+
+        for i, date in enumerate(dates):
+            logger.info(f"[{i+1}/{len(dates)}] Processing SAR {date}")
+
+            # Fetch SAR imagery
+            sar_path = self.fetch_sar_imagery(bbox, date, detection_dir, index=i)
+
+            # Create water mask
+            mask_path = self.create_sar_water_mask(sar_path, detection_dir, date, i)
+
+            generated_time = base_time + timedelta(hours=i * time_window_hours)
+
+            results.append({
+                "index": i,
+                "real_date": date,
+                "generated_timestamp": generated_time.isoformat(),
+                "label": f"T+{i * time_window_hours}h",
+                "sar_path": str(sar_path),
+                "water_mask_path": str(mask_path),
+            })
+
+        # Compute change detection if we have before/after
+        change_results = []
+        if len(results) >= 2:
+            for i in range(len(results) - 1):
+                before = results[i]
+                after = results[i + 1]
+
+                change_path, new_flood_pct, receded_pct = self.compute_flood_change(
+                    Path(before["water_mask_path"]),
+                    Path(after["water_mask_path"]),
+                    detection_dir,
+                    before["real_date"],
+                    after["real_date"],
+                )
+
+                change_results.append({
+                    "before_date": before["real_date"],
+                    "after_date": after["real_date"],
+                    "change_map_path": str(change_path),
+                    "new_flooding_pct": new_flood_pct,
+                    "receded_water_pct": receded_pct,
+                })
+
+        # Generate analysis markdown
+        self._generate_sar_analysis_markdown(
+            detection_dir, results, change_results, bbox, start_date, end_date, run_id
+        )
+
+        logger.info(f"SAR time series complete: {len(results)} images")
+
+        return {
+            "run_id": run_id,
+            "detection_dir": str(detection_dir),
+            "sensor": "Sentinel-1 SAR",
+            "start_date": start_date,
+            "end_date": end_date,
+            "images": results,
+            "change_detection": change_results,
+        }
+
+    def _generate_sar_analysis_markdown(
+        self,
+        output_dir: Path,
+        results: list[dict],
+        change_results: list[dict],
+        bbox: list[float],
+        start_date: str,
+        end_date: str,
+        run_id: str,
+    ) -> Path:
+        """Generate markdown analysis for SAR time series."""
+        md_path = output_dir / "analysis.md"
+
+        lines = [
+            f"# SAR Flood Detection Analysis",
+            f"",
+            f"**Sensor:** Sentinel-1 SAR (Cloud-Penetrating Radar)",
+            f"**Run ID:** `{run_id}`",
+            f"**Date Range:** {start_date} to {end_date}",
+            f"**Bounding Box:** {bbox}",
+            f"**Images Processed:** {len(results)}",
+            f"**Generated:** {datetime.utcnow().isoformat()}",
+            f"",
+            f"## SAR Advantages",
+            f"- Sees through clouds and rain",
+            f"- Works day and night",
+            f"- Water appears dark (low radar backscatter)",
+            f"",
+            f"---",
+            f"",
+            f"## Timeline",
+            f"",
+        ]
+
+        for r in results:
+            lines.extend([
+                f"### {r['label']} - {r['real_date']}",
+                f"",
+                f"| Type | File |",
+                f"|------|------|",
+                f"| SAR Raw | `{Path(r['sar_path']).name}` |",
+                f"| **Water Mask** | `{Path(r['water_mask_path']).name}` |",
+                f"",
+                f"![Water Mask]({Path(r['water_mask_path']).name})",
+                f"",
+                f"---",
+                f"",
+            ])
+
+        if change_results:
+            lines.extend([
+                f"## Change Detection",
+                f"",
+                f"**Legend:**",
+                f"- 🔴 RED = New water (flooding)",
+                f"- 🔵 BLUE = Receded water",
+                f"- ⚪ WHITE = Permanent water",
+                f"- ⚫ BLACK = Dry land",
+                f"",
+            ])
+
+            for cr in change_results:
+                lines.extend([
+                    f"### {cr['before_date']} → {cr['after_date']}",
+                    f"",
+                    f"- **New Flooding:** {cr['new_flooding_pct']:.2f}%",
+                    f"- **Receded Water:** {cr['receded_water_pct']:.2f}%",
+                    f"",
+                    f"![Change Map]({Path(cr['change_map_path']).name})",
+                    f"",
+                    f"---",
+                    f"",
+                ])
+
+        with open(md_path, "w") as f:
+            f.write("\n".join(lines))
+
+        logger.info(f"SAR analysis saved: {md_path}")
+        return md_path
 
     # =========================================================================
     # Prithvi AI Segmentation
