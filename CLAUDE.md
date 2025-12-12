@@ -97,10 +97,11 @@ DUCKDB_PATH=./data/flood.duckdb # Database location
 - [x] Wrap flood detection as async service
 - [x] Commit: `2f1d798`
 
-### Phase 2: WebSocket Real-Time (NEXT)
-- [ ] Implement connection manager
-- [ ] Add subscription/broadcast logic
-- [ ] Connect detection to WebSocket
+### Phase 2: WebSocket Real-Time (COMPLETED)
+- [x] Implement connection manager with subscriptions
+- [x] Add region/detection filtering
+- [x] WebSocket endpoint at /ws
+- [x] Commit: `0c07869`
 
 ### Phase 3: Data Simulator (PLANNED)
 - [ ] Simulation scenarios
@@ -154,8 +155,8 @@ uvicorn server.main:app --reload --port 8000
 ```
 
 ## Recent Commits
+- `0c07869` feat: add WebSocket real-time updates
 - `2f1d798` feat: add FastAPI server foundation with DuckDB
 - `68f40e8` chore: migrate to UV package manager
 - `f62fab5` docs: update context with test results
 - `f85c472` fix: add SSL cert support for corporate networks
-- `f333c04` feat: complete NYC flood detection MVP pipeline

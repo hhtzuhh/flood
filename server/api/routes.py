@@ -11,6 +11,7 @@ from fastapi import APIRouter
 
 from server.api.flood_routes import router as flood_router
 from server.api.health_routes import router as health_router
+from server.api.simulation_routes import router as simulation_router
 
 logger = logging.getLogger("flood.api")
 
@@ -20,8 +21,8 @@ router = APIRouter()
 # Include sub-routers
 router.include_router(health_router, prefix="/health", tags=["Health"])
 router.include_router(flood_router, prefix="/flood", tags=["Flood Detection"])
+router.include_router(simulation_router, prefix="/simulation", tags=["Simulation"])
 
 # Future routers (will be added in later phases)
 # router.include_router(buildings_router, prefix="/buildings", tags=["Buildings"])
 # router.include_router(agent_router, prefix="/agents", tags=["AI Agents"])
-# router.include_router(simulation_router, prefix="/simulation", tags=["Simulation"])
