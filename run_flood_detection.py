@@ -9,10 +9,12 @@ Usage:
 """
 
 import os
+import shutil
 import requests
 from datetime import datetime, timedelta
 from pathlib import Path
 from dotenv import load_dotenv
+from gradio_client import Client, handle_file
 
 # Load environment variables
 load_dotenv()
@@ -140,6 +142,45 @@ def fetch_nyc_imagery(token, bbox=NYC_BBOX, days_back=30):
     print(f"✅ Imagery downloaded: {output_path} ({file_size:.1f} KB)")
 
     return output_path
+
+
+def run_prithvi(imagery_path):
+    """
+    Run Prithvi-EO-2.0 flood segmentation on the imagery.
+
+    Args:
+        imagery_path: Path to Sentinel-2 GeoTIFF file
+
+    Returns:
+        Tuple of (original_path, flood_mask_path, overlay_path)
+    """
+    print(f"\n🤖 Running Prithvi flood segmentation...")
+    print(f"   Input: {imagery_path}")
+
+    # Connect to HuggingFace Space
+    client = Client("ibm-nasa-geospatial/Prithvi-EO-2.0-Sen1Floods11-demo")
+
+    # Run prediction
+    result = client.predict(
+        data_file=handle_file(str(imagery_path)),
+        api_name="/partial",
+    )
+
+    # Result is a tuple of 3 file paths: (original, flood_mask, overlay)
+    if not isinstance(result, tuple) or len(result) != 3:
+        raise ValueError(f"Unexpected result format: {result}")
+
+    output_names = ["nyc_original.webp", "nyc_flood_mask.webp", "nyc_overlay.webp"]
+    output_paths = []
+
+    for temp_path, name in zip(result, output_names):
+        if os.path.exists(temp_path):
+            output_path = OUTPUT_DIR / name
+            shutil.copy(temp_path, output_path)
+            output_paths.append(output_path)
+            print(f"✅ Saved: {output_path}")
+
+    return tuple(output_paths)
 
 
 def main():
