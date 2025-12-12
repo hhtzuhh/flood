@@ -3,6 +3,11 @@
 __pycache__/
 *.pyc
 
+# Certificates
+*.cer
+*.pem
+*.crt
+
 # Output files (keep directory structure)
 outputs/*.tif
 outputs/*.webp

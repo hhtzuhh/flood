@@ -25,6 +25,10 @@ NYC_BBOX = [-74.02, 40.70, -73.97, 40.75]
 # Output directory
 OUTPUT_DIR = Path("outputs")
 
+# SSL Certificate (for corporate networks with Zscaler)
+CERT_PATH = Path("combined_certs.pem")
+SSL_VERIFY = str(CERT_PATH) if CERT_PATH.exists() else True
+
 
 def get_sentinel_token():
     """Get OAuth2 access token from Sentinel Hub."""
@@ -48,6 +52,7 @@ def get_sentinel_token():
             "client_secret": client_secret,
         },
         timeout=10,
+        verify=SSL_VERIFY,
     )
     response.raise_for_status()
 
@@ -128,6 +133,7 @@ def fetch_nyc_imagery(token, bbox=NYC_BBOX, days_back=30):
         },
         json=payload,
         timeout=60,
+        verify=SSL_VERIFY,
     )
     response.raise_for_status()
 
