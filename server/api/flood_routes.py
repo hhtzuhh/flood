@@ -341,6 +341,240 @@ async def get_flood_geojson(detection_id: str) -> dict[str, Any]:
             raise HTTPException(status_code=500, detail="Invalid GeoJSON data")
 
 
+class TimeSeriesRequest(BaseModel):
+    """Request for time-series flood detection."""
+
+    bbox: list[float] = Field(
+        default=None,
+        description="Bounding box [min_lon, min_lat, max_lon, max_lat]. Defaults to NYC.",
+        min_length=4,
+        max_length=4,
+    )
+    start_date: str = Field(
+        description="Start date for imagery search (YYYY-MM-DD)",
+        examples=["2021-09-01"],
+    )
+    end_date: str = Field(
+        description="End date for imagery search (YYYY-MM-DD)",
+        examples=["2021-09-05"],
+    )
+    num_images: int = Field(
+        default=5,
+        description="Number of images to generate",
+        ge=2,
+        le=10,
+    )
+    time_window_hours: int = Field(
+        default=1,
+        description="Time window between generated images (hours)",
+        ge=1,
+        le=24,
+    )
+
+    def get_bbox(self) -> list[float]:
+        """Get bbox with default fallback."""
+        return self.bbox or get_settings().nyc_bbox
+
+
+async def run_timeseries_pipeline(
+    series_id: str,
+    bbox: list[float],
+    start_date: str,
+    end_date: str,
+    num_images: int,
+    time_window_hours: int,
+) -> None:
+    """Background task to run time-series detection."""
+    import json
+
+    logger.info(f"Time-series task started: {series_id}")
+
+    try:
+        # Update status to processing
+        with get_db() as conn:
+            conn.execute(
+                "UPDATE time_series SET status = 'processing' WHERE id = ?",
+                [series_id],
+            )
+
+        # Run pipeline using integrated service
+        service = get_flood_detection_service()
+        results = await service.detect_timeseries(
+            series_id=series_id,
+            bbox=bbox,
+            start_date=start_date,
+            end_date=end_date,
+            num_images=num_images,
+            time_window_hours=time_window_hours,
+        )
+
+        # Save results
+        with get_db() as conn:
+            conn.execute(
+                """
+                UPDATE time_series
+                SET status = 'completed', results = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                [json.dumps(results), series_id],
+            )
+
+        logger.info(f"Time-series task completed: {series_id}")
+
+    except Exception as e:
+        logger.error(f"Time-series task failed: {series_id}: {e}")
+        with get_db() as conn:
+            conn.execute(
+                "UPDATE time_series SET status = 'failed', error_message = ? WHERE id = ?",
+                [str(e), series_id],
+            )
+
+
+@router.post("/timeseries")
+async def trigger_timeseries(
+    request: TimeSeriesRequest,
+    background_tasks: BackgroundTasks,
+) -> dict[str, Any]:
+    """
+    Fetch multiple Sentinel-2 images as a time series.
+
+    This endpoint:
+    1. Searches for available satellite passes within date range
+    2. Fetches imagery and runs Prithvi segmentation for each
+    3. Generates N images with configurable time window between them
+
+    Example: Hurricane Ida analysis
+    ```
+    POST /api/flood/timeseries
+    {
+        "start_date": "2021-09-01",
+        "end_date": "2021-09-05",
+        "num_images": 5,
+        "time_window_hours": 1
+    }
+    ```
+
+    Returns 5 images labeled as T+0h, T+1h, T+2h, T+3h, T+4h
+
+    Args:
+        request: Time series parameters
+
+    Returns:
+        Series ID for tracking progress
+    """
+    settings = get_settings()
+
+    if not settings.has_sentinel_credentials():
+        raise HTTPException(
+            status_code=503,
+            detail="Sentinel Hub credentials not configured",
+        )
+
+    bbox = request.get_bbox()
+    series_id = str(uuid4())
+
+    logger.info(f"Creating time-series {series_id}: {request.num_images} images from {request.start_date} to {request.end_date}")
+
+    # Create time_series table if not exists
+    with get_db() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS time_series (
+                id VARCHAR PRIMARY KEY,
+                bbox_min_lon DOUBLE,
+                bbox_min_lat DOUBLE,
+                bbox_max_lon DOUBLE,
+                bbox_max_lat DOUBLE,
+                start_date VARCHAR,
+                end_date VARCHAR,
+                num_images INTEGER,
+                time_window_hours INTEGER,
+                status VARCHAR DEFAULT 'pending',
+                results JSON,
+                error_message VARCHAR,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        conn.execute(
+            """
+            INSERT INTO time_series (id, bbox_min_lon, bbox_min_lat, bbox_max_lon, bbox_max_lat,
+                                     start_date, end_date, num_images, time_window_hours, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+            """,
+            [series_id, bbox[0], bbox[1], bbox[2], bbox[3],
+             request.start_date, request.end_date, request.num_images, request.time_window_hours],
+        )
+
+    # Queue background task
+    background_tasks.add_task(
+        run_timeseries_pipeline,
+        series_id,
+        bbox,
+        request.start_date,
+        request.end_date,
+        request.num_images,
+        request.time_window_hours,
+    )
+
+    return {
+        "series_id": series_id,
+        "status": "pending",
+        "message": f"Fetching {request.num_images} images from {request.start_date} to {request.end_date}. Poll /api/flood/timeseries/{series_id} for status.",
+        "bbox": bbox,
+        "start_date": request.start_date,
+        "end_date": request.end_date,
+        "num_images": request.num_images,
+        "time_window_hours": request.time_window_hours,
+    }
+
+
+@router.get("/timeseries/{series_id}")
+async def get_timeseries(series_id: str) -> dict[str, Any]:
+    """
+    Get time-series detection status and results.
+
+    Returns list of images with:
+    - real_date: Actual satellite capture date
+    - generated_timestamp: Generated timestamp based on time_window_hours
+    - label: Human readable label (T+0h, T+1h, etc.)
+    - flood_mask_path: Path to Prithvi segmentation output
+    """
+    import json
+
+    with get_db() as conn:
+        result = conn.execute(
+            """
+            SELECT id, status, results, error_message, created_at, updated_at,
+                   num_images, time_window_hours, start_date, end_date
+            FROM time_series WHERE id = ?
+            """,
+            [series_id],
+        ).fetchone()
+
+        if not result:
+            raise HTTPException(status_code=404, detail=f"Time series {series_id} not found")
+
+    results = None
+    if result[2]:
+        try:
+            results = json.loads(result[2])
+        except json.JSONDecodeError:
+            pass
+
+    return {
+        "series_id": result[0],
+        "status": result[1],
+        "images": results or [],
+        "error_message": result[3],
+        "created_at": result[4].isoformat() if result[4] else None,
+        "updated_at": result[5].isoformat() if result[5] else None,
+        "num_images": result[6],
+        "time_window_hours": result[7],
+        "start_date": result[8],
+        "end_date": result[9],
+    }
+
+
 @router.get("/latest")
 async def get_latest_detection() -> dict[str, Any]:
     """

@@ -8,11 +8,8 @@ __pycache__/
 *.pem
 *.crt
 
-# Output files (keep directory structure)
-outputs/*.tif
-outputs/*.webp
-outputs/*.png
-!outputs/.gitkeep
+# Output files - ignore all generated outputs
+outputs/
 
 # Database files
 data/*.duckdb
