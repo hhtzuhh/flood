@@ -18,3 +18,9 @@ outputs/*.png
 data/*.duckdb
 data/*.duckdb.wal
 !data/.gitkeep
+
+# Deliverables and specific test directories
+Deliverable20250606NY
+Deliverable20250606NY.zip
+test/az
+test/nyc
