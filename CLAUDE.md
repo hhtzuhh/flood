@@ -109,9 +109,15 @@ DUCKDB_PATH=./data/flood.duckdb # Database location
 - [x] WebSocket broadcast integration
 - [x] Commit: `1f59027`
 
-### Phase 4: Gemini Chat (NEXT)
-- [ ] Simple chat endpoint with flood context
-- [ ] Chat history persistence
+### Phase 4: Gemini Chat (COMPLETED)
+- [x] Simple chat endpoint with flood context
+- [x] Chat history persistence
+- [x] Flood-aware AI assistant
+- [x] Commit: `a5c48bc`
+
+### Phase 5: Web Frontend (OPTIONAL)
+- [ ] Leaflet map with flood overlay
+- [ ] WebSocket client for real-time updates
 
 ### MVP (COMPLETED)
 - [x] Sentinel Hub imagery fetcher
@@ -156,8 +162,8 @@ uvicorn server.main:app --reload --port 8000
 ```
 
 ## Recent Commits
+- `a5c48bc` feat: add Gemini AI chat for flood response
 - `1f59027` feat: add data feed simulator with 4 scenarios
 - `0c07869` feat: add WebSocket real-time updates
 - `2f1d798` feat: add FastAPI server foundation with DuckDB
 - `68f40e8` chore: migrate to UV package manager
-- `f62fab5` docs: update context with test results
