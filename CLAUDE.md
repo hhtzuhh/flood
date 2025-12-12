@@ -115,6 +115,13 @@ DUCKDB_PATH=./data/flood.duckdb # Database location
 - [x] Flood-aware AI assistant
 - [x] Commit: `a5c48bc`
 
+### Phase 4.5: Pipeline Integration (COMPLETED)
+- [x] Enable full Sentinel Hub → Prithvi → DuckDB pipeline in API
+- [x] Background task for async detection processing
+- [x] Status tracking: pending → processing → completed/failed
+- [x] ~35 second end-to-end processing time
+- [x] Commit: `ae02480`
+
 ### Phase 5: Web Frontend (OPTIONAL)
 - [ ] Leaflet map with flood overlay
 - [ ] WebSocket client for real-time updates
@@ -156,12 +163,34 @@ export REQUESTS_CA_BUNDLE="$(pwd)/combined_certs.pem"
 python run_flood_detection.py
 ```
 
-### Run Server (coming soon)
+### Run Server
 ```bash
-uvicorn server.main:app --reload --port 8000
+# For corporate networks with Zscaler:
+export SSL_CERT_FILE="$(pwd)/combined_certs.pem"
+export REQUESTS_CA_BUNDLE="$(pwd)/combined_certs.pem"
+
+# Start the server
+python -m uvicorn server.main:app --host 127.0.0.1 --port 8765
+```
+
+### API Endpoints
+- `GET /health` - Server health check
+- `POST /api/flood/detect` - Trigger flood detection (Sentinel Hub → Prithvi → DuckDB)
+- `GET /api/flood/detections/{id}` - Get detection status and results
+- `GET /api/flood/detections/{id}/geojson` - Get flood mask as GeoJSON
+- `POST /api/simulation/start` - Start delta simulation
+- `POST /api/agents/chat` - Chat with Gemini AI assistant
+- `WS /ws` - WebSocket for real-time updates
+
+### Example: Trigger Detection
+```bash
+curl -X POST http://127.0.0.1:8765/api/flood/detect \
+  -H "Content-Type: application/json" \
+  -d '{"bbox": [-74.02, 40.7, -73.97, 40.75], "days_back": 30}'
 ```
 
 ## Recent Commits
+- `ae02480` feat: enable full Sentinel Hub → Prithvi → DuckDB pipeline
 - `a5c48bc` feat: add Gemini AI chat for flood response
 - `1f59027` feat: add data feed simulator with 4 scenarios
 - `0c07869` feat: add WebSocket real-time updates
